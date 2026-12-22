@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f5f8fc">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="上岸计划">
+  <meta name="description" content="个人备考学习规划、时间管理、自习打卡与题库工具">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <title>上岸计划 · StudyPro</title>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">上</div>
+        <div><strong>上岸计划</strong><small>STUDYPRO · 每天进步一点</small></div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="themeBtn" aria-label="切换主题">☾</button>
+        <button class="avatar" id="profileBtn" aria-label="个人设置">我</button>
+      </div>
+    </header>
+
+    <main id="appMain">
+      <section class="page active" id="page-home">
+        <div class="welcome-row">
+          <div><p class="eyebrow" id="todayText">今天</p><h1><span id="greeting">早上好</span>，<span id="nickname">备考人</span></h1><p class="muted">把计划变成行动，把行动变成进步。</p></div>
+          <div class="fish" title="学习搭子">🐟<span>加油！</span></div>
+        </div>
+        <div class="countdown-card">
+          <div><span class="eyebrow light">距离目标考试</span><h2 id="countdown">尚未设置日期</h2><p id="examDateLabel">在设置中添加考试日期</p></div>
+          <button class="btn btn-glass" data-open-settings>设置日期</button>
+        </div>
+        <div class="stats-grid">
+          <article class="stat-card"><span>今日学习</span><strong id="todayStudy">0分钟</strong><small>实际计时</small></article>
+          <article class="stat-card"><span>今日刷题</span><strong id="todayQuestions">0道</strong><small>累计答题</small></article>
+          <article class="stat-card"><span>任务完成</span><strong id="taskProgress">0/0</strong><small>仅统计必做任务</small></article>
+          <article class="stat-card"><span>今日正确率</span><strong id="todayAccuracy">—</strong><small>已提交题目</small></article>
+        </div>
+        <div class="section-head"><div><h2>今日学习任务</h2><p class="muted">按计划推进，完成后自动记录</p></div><button class="text-btn" data-go="calendar">管理计划 →</button></div>
+        <div id="todayTasks" class="task-list"></div>
+        <div class="section-head"><div><h2>快捷开始</h2><p class="muted">选择一种学习方式</p></div></div>
+        <div class="quick-grid">
+          <button class="quick-card" data-mode="看课"><span>▶</span><b>看课模式</b><small>课程与知识点学习</small></button>
+          <button class="quick-card" data-mode="刷题"><span>✎</span><b>刷题模式</b><small>练习并记录正确率</small></button>
+          <button class="quick-card" data-mode="考试"><span>◷</span><b>考试模式</b><small>限时模拟与计时</small></button>
+        </div>
+        <div class="section-head"><div><h2>最近错题</h2><p class="muted">回顾薄弱知识点</p></div><button class="text-btn" data-go="bank">进入题库 →</button></div>
+        <div id="recentWrong" class="empty-state">还没有错题，开始练习后会自动收集。</div>
+      </section>
+
+      <section class="page" id="page-calendar">
+        <div class="page-title"><div><p class="eyebrow">PLAN YOUR DAY</p><h1>学习日历</h1></div><button class="btn btn-primary" id="addTaskBtn">＋ 添加任务</button></div>
+        <div class="calendar-toolbar"><button class="icon-btn" id="prevMonth">‹</button><strong id="monthLabel"></strong><button class="icon-btn" id="nextMonth">›</button><button class="btn btn-soft" id="todayMonth">今天</button></div>
+        <div class="calendar-grid" id="calendarGrid"></div>
+        <div class="section-head"><div><h2 id="selectedDateTitle">今日安排</h2><p class="muted">选择日期查看或编辑时间轴</p></div><button class="text-btn" id="copyDayBtn">复制计划</button></div>
+        <div id="dayTimeline" class="timeline"></div>
+        <button class="btn btn-soft full" id="restoreDayBtn">恢复当天默认计划</button>
+      </section>
+
+      <section class="page" id="page-learn">
+        <div class="page-title"><div><p class="eyebrow">LEARNING CENTER</p><h1>学习中心</h1></div><button class="btn btn-primary" id="addSubjectBtn">＋ 添加科目</button></div>
+        <div class="panel">
+          <h3>我的学习科目</h3><div id="subjectList" class="subject-list"></div>
+        </div>
+        <div class="panel">
+          <div class="section-head"><div><h3>学习记录</h3><p class="muted">按日期查看、编辑历史记录</p></div><input type="date" id="historyDate" class="date-input"></div>
+          <div id="historyList"></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-bank">
+        <div class="page-title"><div><p class="eyebrow">QUESTION BANK</p><h1>自定义题库</h1></div><button class="btn btn-primary" id="addQuestionBtn">＋ 添加题目</button></div>
+        <div class="bank-toolbar">
+          <select id="bankSelect" aria-label="选择题库"></select>
+          <button class="btn btn-soft" id="newBankBtn">新建题库</button>
+          <button class="btn btn-soft" id="importBtn">导入</button>
+        </div>
+        <div class="filter-row">
+          <select id="subjectFilter"><option value="">全部科目</option></select>
+          <select id="typeFilter"><option value="">全部题型</option><option>单选题</option><option>多选题</option><option>判断题</option></select>
+          <select id="modeFilter"><option value="刷题">刷题模式</option><option value="背题">背题模式</option><option value="错题">错题重做</option><option value="收藏">我的收藏</option></select>
+        </div>
+        <div class="bank-summary" id="bankSummary"></div>
+        <div class="panel" id="questionPanel">
+          <div class="question-top"><span class="tag" id="qType">单选题</span><span class="muted" id="qPosition">0 / 0</span></div>
+          <div class="progress"><i id="qProgress"></i></div>
+          <p class="eyebrow" id="qMeta">科目 · 知识点</p>
+          <h3 id="qStem">当前题库还没有题目</h3>
+          <div id="qOptions" class="options"></div>
+          <div class="answer-actions" id="answerActions">
+            <button class="btn btn-soft" id="showAnswerBtn">显示答案</button>
+            <button class="btn btn-primary" id="submitAnswerBtn">提交答案</button>
+          </div>
+          <div id="answerBox" class="answer-box hidden"></div>
+          <div class="question-footer">
+            <button class="btn btn-soft" id="prevQuestion">上一题</button>
+            <button class="icon-btn" id="favoriteQuestion" title="收藏">☆</button>
+            <button class="icon-btn" id="flagQuestion" title="标记有误">⚑</button>
+            <button class="btn btn-primary" id="nextQuestion">下一题</button>
+          </div>
+        </div>
+        <div class="panel bank-tools">
+          <h3>题库管理</h3>
+          <div class="tool-grid">
+            <button class="btn btn-soft" id="exportBtn">导出题库备份</button>
+            <button class="btn btn-soft" id="manageQuestionsBtn">题目列表 / 编辑</button>
+            <button class="btn btn-soft" id="wrongBtn">错题本</button>
+            <button class="btn btn-soft" id="clearBankBtn">清空当前题库</button>
+          </div>
+          <p class="hint">支持 JSON 和 CSV 文件导入。建议先导出备份再批量修改题目。</p>
+          <input type="file" id="fileInput" accept=".json,.csv,application/json,text/csv" hidden>
+        </div>
+      </section>
+
+      <section class="page" id="page-stats">
+        <div class="page-title"><div><p class="eyebrow">YOUR PROGRESS</p><h1>学习统计</h1></div><select id="statsRange" class="range-select"><option value="day">今日</option><option value="week" selected>本周</option><option value="month">本月</option></select></div>
+        <div class="stats-grid">
+          <article class="stat-card"><span>学习总时长</span><strong id="rangeStudy">0分钟</strong></article>
+          <article class="stat-card"><span>刷题数量</span><strong id="rangeQuestions">0道</strong></article>
+          <article class="stat-card"><span>正确率</span><strong id="rangeAccuracy">—</strong></article>
+          <article class="stat-card"><span>获得星星</span><strong id="rangeStars">0颗</strong></article>
+        </div>
+        <div class="panel">
+          <div class="section-head"><div><h3>学习时间分布</h3><p class="muted">按科目统计实际学习时长</p></div><button class="btn btn-soft" id="chartToggle">切换饼图</button></div>
+          <canvas id="studyChart" height="230"></canvas>
+          <div id="chartLegend" class="legend"></div>
+        </div>
+        <div class="panel">
+          <h3>每日学习趋势</h3><canvas id="trendChart" height="200"></canvas>
+        </div>
+        <div class="panel">
+          <h3>历史考试记录</h3><div id="examHistory"></div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-page="home"><span>⌂</span><small>首页</small></button>
+      <button class="nav-item" data-page="calendar"><span>▦</span><small>日历</small></button>
+      <button class="nav-item" data-page="learn"><span>▤</span><small>学习</small></button>
+      <button class="nav-item" data-page="bank"><span>✎</span><small>题库</small></button>
+      <button class="nav-item" data-page="stats"><span>▥</span><small>统计</small></button>
+    </nav>
+  </div>
+
+  <dialog id="modal">
+    <form method="dialog" class="modal-card" id="modalForm">
+      <div class="modal-head"><h2 id="modalTitle">编辑</h2><button class="icon-btn" value="cancel" aria-label="关闭">×</button></div>
+      <div id="modalBody"></div>
+      <div class="modal-actions" id="modalActions"><button class="btn btn-soft" value="cancel">取消</button><button class="btn btn-primary" id="modalSave" value="ok">保存</button></div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

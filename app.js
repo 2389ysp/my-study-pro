@@ -1,0 +1,138 @@
+(() => {
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const today = () => new Date().toISOString().slice(0,10);
+const uid = () => "id_"+Math.random().toString(36).slice(2,10);
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const load = (k,d) => {try{return JSON.parse(localStorage.getItem("studypro_"+k)) ?? d}catch{return d}};
+const save = (k,v) => localStorage.setItem("studypro_"+k,JSON.stringify(v));
+let state = {
+ profile:load("profile",{nickname:"备考人",examDate:"",examName:"三支一扶考试"}),
+ subjects:load("subjects",["行测","申论","公共基础知识","临床医学","综合知识"]),
+ tasks:load("tasks",[]), sessions:load("sessions",[]), answers:load("answers",[]),
+ banks:load("banks",[{id:"default",name:"我的题库"}]), questions:load("questions",[]),
+ wrong:load("wrong",[]), favorites:load("favorites",[]), exams:load("exams",[]),
+ stars:load("stars",0), theme:load("theme","light"), selectedDate:today(),
+ month:new Date(), qIndex:0, selected:[], chartPie:false, currentMode:"刷题", timer:null
+};
+const persist = () => ["profile","subjects","tasks","sessions","answers","banks","questions","wrong","favorites","exams","stars","theme"].forEach(k=>save(k,state[k]));
+const toast = msg => {const t=$("#toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2200)};
+const minutes = n => {n=Math.max(0,Math.round(n||0));return n>=60?`${Math.floor(n/60)}小时${n%60?` ${n%60}分`:""}`:`${n}分钟`};
+const dateText = d => new Date(d+"T12:00:00").toLocaleDateString("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long"});
+const dayTasks = d => state.tasks.filter(t=>t.date===d).sort((a,b)=>(a.start||"").localeCompare(b.start||""));
+function switchPage(p){$$(".page").forEach(x=>x.classList.toggle("active",x.id==="page-"+p));$$(".nav-item").forEach(x=>x.classList.toggle("active",x.dataset.page===p));if(p==="stats")renderStats();if(p==="calendar")renderCalendar();if(p==="bank")renderBank();if(p==="learn")renderLearn();window.scrollTo(0,0)}
+function openModal(title,html,onSave,saveText="保存"){ $("#modalTitle").textContent=title;$("#modalBody").innerHTML=html;$("#modalSave").textContent=saveText;$("#modalActions").style.display="flex";$("#modal").showModal();$("#modalForm").onsubmit=e=>{if(e.submitter?.id==="modalSave"){e.preventDefault();if(onSave()!==false)$("#modal").close()}}}
+function field(label,name,value="",type="text",extra=""){return `<div class="field"><label>${label}</label><input name="${name}" type="${type}" value="${esc(value)}" ${extra}></div>`}
+function selectField(label,name,options,value=""){return `<div class="field"><label>${label}</label><select name="${name}">${options.map(x=>`<option ${x===value?"selected":""}>${esc(x)}</option>`).join("")}</select></div>`}
+function renderHome(){
+ const d=today(),tasks=dayTasks(d),required=tasks.filter(t=>!t.optional),done=required.filter(t=>t.status==="done").length;
+ $("#todayText").textContent=dateText(d);$("#greeting").textContent=new Date().getHours()<12?"早上好":new Date().getHours()<18?"下午好":"晚上好";$("#nickname").textContent=state.profile.nickname;
+ if(state.profile.examDate){let diff=Math.ceil((new Date(state.profile.examDate+"T00:00:00")-new Date(d+"T00:00:00"))/86400000);$("#countdown").textContent=diff>=0?`${diff} 天`:`已过 ${Math.abs(diff)} 天` ;$("#examDateLabel").textContent=`${state.profile.examName} · ${state.profile.examDate}`}else{$("#countdown").textContent="尚未设置日期";$("#examDateLabel").textContent="在设置中添加考试日期"}
+ const study=state.sessions.filter(s=>s.date===d).reduce((a,s)=>a+s.seconds,0)/60;
+ const ans=state.answers.filter(a=>a.date===d);
+ $("#todayStudy").textContent=minutes(study);$("#todayQuestions").textContent=ans.length+"道";$("#taskProgress").textContent=`${done}/${required.length}`;$("#todayAccuracy").textContent=ans.length?Math.round(ans.filter(a=>a.correct).length/ans.length*100)+"%":"—";
+ $("#todayTasks").innerHTML=tasks.length?tasks.map(t=>`<article class="task-card ${t.status==="done"?"done":""}"><div class="task-time">${esc(t.start||"--:--")}<br>— ${esc(t.end||"--:--")}</div><div><h3>${esc(t.title)}</h3><p>${esc(t.subject)} · ${esc(t.mode)} · ${t.optional?"选做":"必做"} · 预计 ${t.estimate||0} 分钟</p></div><div class="task-actions">${t.status==="done"?'<span class="tag">已完成</span>':`<button class="btn btn-primary" data-start-task="${t.id}">开始</button>`}<button class="btn btn-soft" data-edit-task="${t.id}">编辑</button></div></article>`).join(""):'<div class="empty-state">今天还没有学习任务，去学习日历添加一项吧。</div>';
+ const wrong=state.questions.filter(q=>state.wrong.some(w=>w.qid===q.id)).slice(0,3);
+ $("#recentWrong").innerHTML=wrong.length?wrong.map(q=>`<div class="list-row"><span>${esc(q.stem.slice(0,58))}</span><button class="text-btn" data-review-q="${q.id}">复习</button></div>`).join(""):'还没有错题，开始练习后会自动收集。';
+}
+function taskForm(t={}){openModal(t.id?"编辑学习任务":"添加学习任务",`<div class="modal-form-grid">${field("任务名称","title",t.title||"")}${selectField("科目","subject",state.subjects,t.subject||state.subjects[0])}${field("日期","date",t.date||state.selectedDate,"date")}${field("开始时间","start",t.start||"08:00","time")}${field("结束时间","end",t.end||"09:00","time")}${field("预计分钟","estimate",t.estimate||60,"number",'min="1"')}${selectField("学习模式","mode",["看课","刷题","考试","背题","阅读"],t.mode||"看课")}${selectField("任务类型","optional",["必做","选做"],t.optional?"选做":"必做")}</div>`,()=>{let f=new FormData($("#modalForm"));let obj={id:t.id||uid(),title:f.get("title").trim(),subject:f.get("subject"),date:f.get("date"),start:f.get("start"),end:f.get("end"),estimate:+f.get("estimate"),mode:f.get("mode"),optional:f.get("optional")==="选做",status:t.status||"todo"};if(!obj.title)return toast("请填写任务名称"),false;state.tasks=state.tasks.filter(x=>x.id!==obj.id).concat(obj);persist();renderAll();toast("任务已保存")})}
+function startTask(id){let t=state.tasks.find(x=>x.id===id);if(!t)return;startSession(t.mode,t.subject,t.estimate,t.id)}
+function startSession(mode="看课",subject=state.subjects[0],estimate=25,taskId=null){
+ state.currentMode=mode;let body=`<div class="modal-form-grid">${selectField("学习模式","mode",["看课","刷题","考试","背题","阅读"],mode)}${selectField("科目","subject",state.subjects,subject||state.subjects[0])}${field("预计分钟","estimate",estimate||25,"number",'min="1"')}${field("休息分钟","break",5,"number",'min="0"')}</div><p class="hint">开始后记录实际专注时间。暂停期间不计时；完成后生成学习记录。</p>`;
+ openModal("开始学习",body,()=>{let f=new FormData($("#modalForm"));let s={id:uid(),date:today(),mode:f.get("mode"),subject:f.get("subject"),estimate:+f.get("estimate"),breakMin:+f.get("break"),taskId,seconds:0,start:Date.now(),paused:false};runTimer(s);return true},"开始计时");
+}
+function runTimer(s){
+ let start=Date.now(),elapsed=0,paused=false,interval;
+ const render=()=>{let sec=Math.floor(elapsed+(paused?0:(Date.now()-start)/1000));return `${String(Math.floor(sec/3600)).padStart(2,"0")}:${String(Math.floor(sec%3600/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`};
+ openModal("专注计时",`<div class="timer-view"><div class="timer-mode">${esc(s.subject)} · ${esc(s.mode)}</div><div class="timer-digits" id="timerDigits">00:00:00</div><p class="muted">预计 ${s.estimate} 分钟 · 休息 ${s.breakMin} 分钟</p><div class="timer-controls"><button type="button" class="btn btn-soft" id="pauseTimer">暂停</button><button type="button" class="btn btn-primary" id="finishTimer">完成打卡</button></div></div>`,()=>false);
+ const digits=$("#timerDigits");const update=()=>{if(digits)digits.textContent=render()};interval=setInterval(update,500);update();
+ $("#pauseTimer").onclick=()=>{if(!paused){elapsed+= (Date.now()-start)/1000;paused=true;$("#pauseTimer").textContent="继续"}else{start=Date.now();paused=false;$("#pauseTimer").textContent="暂停"}};
+ $("#finishTimer").onclick=()=>{if(!paused)elapsed+=(Date.now()-start)/1000;clearInterval(interval);let secs=Math.max(1,Math.round(elapsed));state.sessions.push({...s,seconds:secs,ended:Date.now()});state.stars+=Math.max(1,Math.floor(secs/1500));if(s.taskId){let t=state.tasks.find(x=>x.id===s.taskId);if(t)t.status="done"}persist();$("#modal").close();renderAll();toast(`打卡成功！记录 ${minutes(secs/60)}`)};
+}
+function renderCalendar(){
+ let y=state.month.getFullYear(),m=state.month.getMonth();$("#monthLabel").textContent=`${y}年${m+1}月`;let first=new Date(y,m,1).getDay(),count=new Date(y,m+1,0).getDate(),html=["日","一","二","三","四","五","六"].map(x=>`<div class="weekday">周${x}</div>`).join("");
+ for(let i=0;i<first;i++)html+="<div></div>";
+ for(let d=1;d<=count;d++){let ds=`${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;let cls=["day",ds===today()?"today":"",ds===state.selectedDate?"selected":"",dayTasks(ds).length?"has-task":""].join(" ");html+=`<div class="${cls}" data-date="${ds}">${d}</div>`}
+ $("#calendarGrid").innerHTML=html;$("#selectedDateTitle").textContent=dateText(state.selectedDate)+" · 学习安排";
+ const tasks=dayTasks(state.selectedDate);$("#dayTimeline").innerHTML=tasks.length?tasks.map(t=>`<div class="timeline-item"><div class="timeline-time">${esc(t.start)} – ${esc(t.end)}</div><div style="flex:1"><strong>${esc(t.title)}</strong><p>${esc(t.subject)} · ${esc(t.mode)} · ${t.optional?"选做":"必做"} · ${t.status==="done"?"已完成":"待完成"}</p></div><div class="small-actions"><button data-edit-task="${t.id}">编辑</button><button data-delete-task="${t.id}">删除</button></div></div>`).join(""):'<div class="empty-state">当天没有安排，点击添加任务开始规划。</div>';
+}
+function renderLearn(){
+ $("#subjectList").innerHTML=state.subjects.map(s=>`<div class="subject-item"><strong>${esc(s)}</strong><button class="text-btn" data-subject-detail="${esc(s)}">查看记录 →</button></div>`).join("");
+ let d=$("#historyDate").value||today();$("#historyDate").value=d;let rows=state.sessions.filter(s=>s.date===d);
+ $("#historyList").innerHTML=rows.length?rows.map(s=>`<div class="list-row"><span>${esc(s.subject)} · ${esc(s.mode)}<br><small class="muted">${new Date(s.start).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})} · ${minutes(s.seconds/60)}</small></span><button class="text-btn" data-delete-session="${s.id}">删除</button></div>`).join(""):'<div class="empty-state">这一天还没有学习记录。</div>';
+}
+function currentBank(){return $("#bankSelect").value||state.banks[0]?.id}
+function filteredQuestions(){let bank=currentBank(),subject=$("#subjectFilter").value,type=$("#typeFilter").value,mode=$("#modeFilter").value;return state.questions.filter(q=>q.bankId===bank&&(!subject||q.subject===subject)&&(!type||q.type===type)&&(mode!=="错题"||state.wrong.some(w=>w.qid===q.id))&&(mode!=="收藏"||state.favorites.includes(q.id)))}
+function renderBank(){
+ $("#bankSelect").innerHTML=state.banks.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join("");
+ $("#subjectFilter").innerHTML='<option value="">全部科目</option>'+state.subjects.map(s=>`<option>${esc(s)}</option>`).join("");
+ let qs=filteredQuestions();if(state.qIndex>=qs.length)state.qIndex=Math.max(0,qs.length-1);let q=qs[state.qIndex];
+ $("#bankSummary").textContent=`当前题库共 ${qs.length} 道符合条件的题目 · 已答 ${state.answers.filter(a=>qs.some(q=>q.id===a.qid)).length} 道`;
+ $("#qPosition").textContent=qs.length?`${state.qIndex+1} / ${qs.length}`:"0 / 0";$("#qProgress").style.width=qs.length?`${(state.qIndex+1)/qs.length*100}%`:"0%";
+ $("#answerBox").classList.add("hidden");$("#answerBox").innerHTML="";state.selected=[];
+ if(!q){$("#qType").textContent="题库";$("#qMeta").textContent="尚无题目";$("#qStem").textContent="当前题库还没有题目。你可以添加题目或导入 JSON / CSV 文件。";$("#qOptions").innerHTML="";$("#answerActions").classList.add("hidden");return}
+ $("#answerActions").classList.toggle("hidden",$("#modeFilter").value==="背题");$("#qType").textContent=q.type;$("#qMeta").textContent=`${q.subject} · ${q.knowledge||"未分类"} · ${q.difficulty||"普通"}`;$("#qStem").textContent=q.stem;
+ $("#qOptions").innerHTML=(q.options||[]).map((o,i)=>`<label class="option"><input type="${q.type==="多选题"?"checkbox":"radio"}" name="answer" value="${"ABCD"[i]}"><span><b>${"ABCD"[i]}.</b> ${esc(o)}</span></label>`).join("");
+ $$("#qOptions input").forEach(i=>i.addEventListener("change",()=>{if(q.type==="多选题")state.selected=$$("#qOptions input:checked").map(x=>x.value);else state.selected=[i.value];$$("#qOptions .option").forEach(x=>x.classList.toggle("selected",x.querySelector("input").checked))}));
+ $("#favoriteQuestion").textContent=state.favorites.includes(q.id)?"★":"☆";
+ if($("#modeFilter").value==="背题")showAnswer(q);
+}
+function showAnswer(q){let ans=Array.isArray(q.answer)?q.answer.join("、"):q.answer;$("#answerBox").classList.remove("hidden");$("#answerBox").innerHTML=`<strong>正确答案：${esc(ans)}</strong><br><b>解析：</b>${esc(q.explanation||"暂无解析")}`;$("#answerActions").classList.add("hidden")}
+function submitAnswer(){let q=filteredQuestions()[state.qIndex];if(!q)return;if(!state.selected.length)return toast("请先选择答案");let a=Array.isArray(q.answer)?q.answer.slice().sort().join(""):String(q.answer).split("").sort().join("");let b=state.selected.slice().sort().join("");let correct=a===b;state.answers.push({id:uid(),qid:q.id,date:today(),correct,selected:state.selected.slice(),seconds:0});if(!correct){let w=state.wrong.find(x=>x.qid===q.id);if(w)w.count++;else state.wrong.push({qid:q.id,count:1,mastered:false,at:Date.now()})}persist();showAnswer(q);toast(correct?"回答正确！":"已加入错题本");renderHome()}
+function questionForm(q={}){openModal(q.id?"编辑题目":"添加题目",`<div class="field"><label>题干</label><textarea name="stem" required>${esc(q.stem||"")}</textarea></div><div class="modal-form-grid">${selectField("题型","type",["单选题","多选题","判断题"],q.type||"单选题")}${selectField("科目","subject",state.subjects,q.subject||state.subjects[0])}${field("知识点","knowledge",q.knowledge||"")}${selectField("难度","difficulty",["简单","普通","中等","困难"],q.difficulty||"普通")}</div><div class="modal-form-grid">${field("选项A","a",q.options?.[0]||"")}${field("选项B","b",q.options?.[1]||"")}${field("选项C","c",q.options?.[2]||"")}${field("选项D","d",q.options?.[3]||"")}</div><div class="modal-form-grid">${field("正确答案（如 A 或 AC）","answer",Array.isArray(q.answer)?q.answer.join(""):q.answer||"")}${field("所属题库","bankName",state.banks.find(b=>b.id===currentBank())?.name||"我的题库")}</div><div class="field"><label>详细解析</label><textarea name="explanation">${esc(q.explanation||"")}</textarea></div>`,()=>{let f=new FormData($("#modalForm")),bank=state.banks.find(b=>b.name===f.get("bankName"))||state.banks[0];let obj={id:q.id||uid(),bankId:bank.id,stem:f.get("stem").trim(),type:f.get("type"),subject:f.get("subject"),knowledge:f.get("knowledge"),difficulty:f.get("difficulty"),options:f.get("type")==="判断题"?["正确","错误"]:[f.get("a"),f.get("b"),f.get("c"),f.get("d")].filter(Boolean),answer:f.get("answer").toUpperCase().split("").join(""),explanation:f.get("explanation")};if(!obj.stem||!obj.answer)return toast("题干和答案不能为空"),false;state.questions=state.questions.filter(x=>x.id!==obj.id).concat(obj);persist();renderBank();toast("题目已保存")})}
+function renderStats(){
+ let range=$("#statsRange").value,now=new Date(),start=new Date(now);if(range==="day")start.setHours(0,0,0,0);else if(range==="week"){let day=(now.getDay()+6)%7;start.setDate(now.getDate()-day);start.setHours(0,0,0,0)}else start=new Date(now.getFullYear(),now.getMonth(),1);
+ let key=d=>d.toISOString().slice(0,10),sessions=state.sessions.filter(s=>s.date>=key(start)&&s.date<=today()),answers=state.answers.filter(a=>a.date>=key(start)&&a.date<=today()),total=sessions.reduce((a,s)=>a+s.seconds,0)/60;
+ $("#rangeStudy").textContent=minutes(total);$("#rangeQuestions").textContent=answers.length+"道";$("#rangeAccuracy").textContent=answers.length?Math.round(answers.filter(a=>a.correct).length/answers.length*100)+"%":"—";$("#rangeStars").textContent=state.stars+"颗";
+ drawCharts(sessions,range);$("#examHistory").innerHTML=state.exams.length?state.exams.slice(-8).reverse().map(e=>`<div class="list-row"><span>${esc(e.name)}<br><small class="muted">${e.date} · ${e.total}题</small></span><b>${e.accuracy}%</b></div>`).join(""):'<div class="empty-state">暂无模拟考试记录。</div>';
+}
+function drawCharts(sessions,range){
+ const groups={};sessions.forEach(s=>groups[s.subject]=(groups[s.subject]||0)+s.seconds/60);
+ const c=$("#studyChart"),ctx=c.getContext("2d"),w=c.clientWidth||600,h=230,dpr=devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;ctx.scale(dpr,dpr);ctx.clearRect(0,0,w,h);
+ let entries=Object.entries(groups),colors=["#2869a6","#4c9b87","#e4aa55","#8b83c8","#d47b83","#6b9dbb"];
+ if(!entries.length){ctx.fillStyle=getComputedStyle(document.body).getPropertyValue("--muted");ctx.font="12px sans-serif";ctx.textAlign="center";ctx.fillText("当前时间范围暂无学习数据",w/2,h/2);$("#chartLegend").innerHTML="";return}
+ let max=Math.max(...entries.map(x=>x[1]),1);
+ if(state.chartPie){let sum=entries.reduce((a,x)=>a+x[1],0),angle=-Math.PI/2;entries.forEach(([n,v],i)=>{let end=angle+v/sum*Math.PI*2;ctx.beginPath();ctx.moveTo(w/2,h/2);ctx.arc(w/2,h/2,Math.min(h/2-12,w/3),angle,end);ctx.closePath();ctx.fillStyle=colors[i%colors.length];ctx.fill();angle=end})}
+ else{let barW=Math.min(48,(w-50)/entries.length*.55),gap=(w-50)/entries.length;entries.forEach(([n,v],i)=>{let bh=(h-55)*v/max,x=28+i*gap+(gap-barW)/2;ctx.fillStyle=colors[i%colors.length];ctx.beginPath();ctx.roundRect(x,h-30-bh,barW,bh,6);ctx.fill();ctx.fillStyle=getComputedStyle(document.body).getPropertyValue("--muted");ctx.font="10px sans-serif";ctx.textAlign="center";ctx.fillText(n.slice(0,5),x+barW/2,h-12)})}
+ $("#chartLegend").innerHTML=entries.map(([n,v],i)=>`<span style="--c:${colors[i%colors.length]}">${esc(n)} ${minutes(v)}</span>`).join("");
+ let tc=$("#trendChart"),tctx=tc.getContext("2d"),tw=tc.clientWidth||600,th=200,td=devicePixelRatio||1;tc.width=tw*td;tc.height=th*td;tctx.scale(td,td);tctx.clearRect(0,0,tw,th);
+ let days=range==="day"?[today()]:Array.from({length:range==="week"?7:Math.min(new Date().getDate(),31)},(_,i)=>{let d=new Date();if(range==="week"){d.setDate(d.getDate()-((d.getDay()+6)%7)+i)}else d.setDate(i+1);return d.toISOString().slice(0,10)});
+ let vals=days.map(d=>sessions.filter(s=>s.date===d).reduce((a,s)=>a+s.seconds/60,0)),mx=Math.max(...vals,10);tctx.strokeStyle="#7ca9d1";tctx.lineWidth=2;tctx.beginPath();vals.forEach((v,i)=>{let x=18+(tw-36)*(i/Math.max(1,vals.length-1)),y=th-28-(th-55)*v/mx;i?tctx.lineTo(x,y):tctx.moveTo(x,y)});tctx.stroke();tctx.fillStyle="#2869a6";vals.forEach((v,i)=>{let x=18+(tw-36)*(i/Math.max(1,vals.length-1)),y=th-28-(th-55)*v/mx;tctx.beginPath();tctx.arc(x,y,3,0,Math.PI*2);tctx.fill()});
+}
+function renderAll(){renderHome();renderCalendar();renderLearn();renderBank();renderStats()}
+function addSubject(){openModal("添加学习科目",field("科目名称","name"),()=>{let n=new FormData($("#modalForm")).get("name").trim();if(!n)return false;if(!state.subjects.includes(n))state.subjects.push(n);persist();renderLearn();renderBank();toast("科目已添加")})}
+function profile(){openModal("个人设置",`<div class="modal-form-grid">${field("昵称","nickname",state.profile.nickname)}${field("考试名称","examName",state.profile.examName)}${field("考试日期","examDate",state.profile.examDate,"date")}</div><p class="hint">考试日期用于首页倒计时。修改后立即生效。</p>`,()=>{let f=new FormData($("#modalForm"));state.profile={nickname:f.get("nickname")||"备考人",examName:f.get("examName")||"目标考试",examDate:f.get("examDate")};persist();renderHome();toast("设置已保存")})}
+function newBank(){openModal("创建自定义题库",field("题库名称","name"),()=>{let n=new FormData($("#modalForm")).get("name").trim();if(!n)return false;state.banks.push({id:uid(),name:n});persist();renderBank();$("#bankSelect").value=state.banks.at(-1).id;toast("题库创建成功")})}
+function exportBank(){let b=currentBank(),data={version:1,bank:state.banks.find(x=>x.id===b),questions:state.questions.filter(q=>q.bankId===b)};download(JSON.stringify(data,null,2),"studypro-question-bank.json","application/json")}
+function download(content,name,type){let a=document.createElement("a"),url=URL.createObjectURL(new Blob([content],{type}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
+function importFile(file){let reader=new FileReader();reader.onload=()=>{try{let text=reader.result,arr;if(file.name.endsWith(".csv")){let lines=text.split(/\r?\n/).filter(Boolean),headers=lines.shift().split(",").map(x=>x.trim());arr=lines.map(line=>{let vals=line.split(",");let o={};headers.forEach((h,i)=>o[h]=vals[i]||"");return o})}else{let obj=JSON.parse(text);if(obj.bank?.name&&!state.banks.some(b=>b.name===obj.bank.name))state.banks.push({id:uid(),name:obj.bank.name});arr=Array.isArray(obj)?obj:(obj.questions||[])}let bankId=currentBank();let imported=arr.map(x=>({id:uid(),bankId,stem:x.stem||x.question||x["题目"]||"",type:x.type||x["题型"]||"单选题",subject:x.subject||x["科目"]||state.subjects[0],knowledge:x.knowledge||x["知识点"]||"",difficulty:x.difficulty||"普通",options:Array.isArray(x.options)?x.options:[x.A||x.a||x["选项A"],x.B||x.b||x["选项B"],x.C||x.c||x["选项C"],x.D||x.d||x["选项D"]].filter(Boolean),answer:String(x.answer||x["答案"]||"A").toUpperCase(),explanation:x.explanation||x["解析"]||""})).filter(q=>q.stem);state.questions.push(...imported);persist();renderBank();toast(`成功导入 ${imported.length} 道题目`)}catch(e){toast("导入失败，请检查文件格式")}};reader.readAsText(file)}
+function manageQuestions(){let qs=state.questions.filter(q=>q.bankId===currentBank());openModal("题目管理",qs.length?qs.map(q=>`<div class="list-row"><span>${esc(q.stem.slice(0,48))}</span><span class="small-actions"><button data-modal-edit="${q.id}">编辑</button><button data-modal-del="${q.id}">删除</button></span></div>`).join(""):'<div class="empty-state">当前题库没有题目。</div>',()=>false);$("#modalSave").style.display="none";$("#modalBody").onclick=e=>{let id=e.target.dataset.modalEdit;if(id){let q=state.questions.find(x=>x.id===id);$("#modal").close();questionForm(q)}let del=e.target.dataset.modalDel;if(del&&confirm("确定删除这道题目吗？")){state.questions=state.questions.filter(x=>x.id!==del);persist();manageQuestions();renderBank()}}}
+function wrongList(){let qs=state.questions.filter(q=>state.wrong.some(w=>w.qid===q.id));openModal("错题本",qs.length?qs.map(q=>{let w=state.wrong.find(x=>x.qid===q.id);return `<div class="list-row"><span>${esc(q.stem.slice(0,55))}<br><small class="muted">错误 ${w.count} 次 · ${w.mastered?"已掌握":"待复习"}</small></span><span class="small-actions"><button data-wrong-review="${q.id}">复习</button><button data-wrong-master="${q.id}">${w.mastered?"取消掌握":"已掌握"}</button></span></div>`}).join(""):'<div class="empty-state">暂无错题。</div>',()=>false);$("#modalSave").style.display="none";$("#modalBody").onclick=e=>{let id=e.target.dataset.wrongReview;if(id){let q=state.questions.find(x=>x.id===id);$("#modal").close();$("#modeFilter").value="错题";switchPage("bank");state.qIndex=filteredQuestions().findIndex(x=>x.id===id);renderBank()}let m=e.target.dataset.wrongMaster;if(m){let w=state.wrong.find(x=>x.qid===m);w.mastered=!w.mastered;persist();wrongList()}}}
+function bind(){
+ $$("[data-page]").forEach(b=>b.onclick=()=>switchPage(b.dataset.page));$$("[data-go]").forEach(b=>b.onclick=()=>switchPage(b.dataset.go));
+ $("#themeBtn").onclick=()=>{state.theme=state.theme==="dark"?"light":"dark";document.body.classList.toggle("dark",state.theme==="dark");persist();$("#themeBtn").textContent=state.theme==="dark"?"☀":"☾"};
+ $("#profileBtn").onclick=profile;$$("[data-open-settings]").forEach(b=>b.onclick=profile);
+ $("#addTaskBtn").onclick=()=>taskForm();$("#prevMonth").onclick=()=>{state.month.setMonth(state.month.getMonth()-1);renderCalendar()};$("#nextMonth").onclick=()=>{state.month.setMonth(state.month.getMonth()+1);renderCalendar()};$("#todayMonth").onclick=()=>{state.month=new Date();state.selectedDate=today();renderCalendar()};
+ $("#calendarGrid").onclick=e=>{let d=e.target.dataset.date;if(d){state.selectedDate=d;renderCalendar()}};
+ $("#copyDayBtn").onclick=()=>{let src=prompt("请输入要复制的日期（YYYY-MM-DD）");if(!src)return;let copies=dayTasks(src).map(t=>({...t,id:uid(),date:state.selectedDate,status:"todo"}));state.tasks.push(...copies);persist();renderCalendar();toast(`已复制 ${copies.length} 项任务`)};
+ $("#restoreDayBtn").onclick=()=>{if(!confirm("恢复当天默认计划？这会删除当天现有任务。"))return;state.tasks=state.tasks.filter(t=>t.date!==state.selectedDate);persist();renderCalendar();renderHome();toast("当天计划已清空，可重新安排")};
+ $("#todayTasks").onclick=e=>{let s=e.target.dataset.startTask,ed=e.target.dataset.editTask;if(s)startTask(s);if(ed)taskForm(state.tasks.find(t=>t.id===ed))};
+ $("#dayTimeline").onclick=e=>{let ed=e.target.dataset.editTask,del=e.target.dataset.deleteTask;if(ed)taskForm(state.tasks.find(t=>t.id===ed));if(del&&confirm("删除该任务？")){state.tasks=state.tasks.filter(t=>t.id!==del);persist();renderAll()}};
+ $("#addSubjectBtn").onclick=addSubject;$("#historyDate").onchange=renderLearn;$("#historyList").onclick=e=>{let id=e.target.dataset.deleteSession;if(id&&confirm("删除这条学习记录？")){state.sessions=state.sessions.filter(s=>s.id!==id);persist();renderLearn();renderStats()}};
+ $("#addQuestionBtn").onclick=()=>questionForm();$("#newBankBtn").onclick=newBank;$("#importBtn").onclick=()=>$("#fileInput").click();$("#fileInput").onchange=e=>e.target.files[0]&&importFile(e.target.files[0]);$("#exportBtn").onclick=exportBank;$("#manageQuestionsBtn").onclick=manageQuestions;$("#wrongBtn").onclick=wrongList;
+ $("#bankSelect").onchange=()=>{state.qIndex=0;renderBank()};["subjectFilter","typeFilter","modeFilter"].forEach(id=>$("#"+id).onchange=()=>{state.qIndex=0;renderBank()});
+ $("#submitAnswerBtn").onclick=submitAnswer;$("#showAnswerBtn").onclick=()=>{let q=filteredQuestions()[state.qIndex];if(q)showAnswer(q)};$("#prevQuestion").onclick=()=>{state.qIndex=Math.max(0,state.qIndex-1);renderBank()};$("#nextQuestion").onclick=()=>{let qs=filteredQuestions();state.qIndex=Math.min(qs.length-1,state.qIndex+1);renderBank()};
+ $("#favoriteQuestion").onclick=()=>{let q=filteredQuestions()[state.qIndex];if(!q)return;state.favorites=state.favorites.includes(q.id)?state.favorites.filter(x=>x!==q.id):[...state.favorites,q.id];persist();renderBank();toast("收藏状态已更新")};
+ $("#flagQuestion").onclick=()=>{let q=filteredQuestions()[state.qIndex];if(!q)return;let reason=prompt("请描述题目问题（答案错误/解析错误/题干错误等）：");if(reason)toast("已记录反馈（本机保存功能将在后续版本完善）")};
+ $("#clearBankBtn").onclick=()=>{if(!confirm("确定清空当前题库全部题目？建议先导出备份。"))return;state.questions=state.questions.filter(q=>q.bankId!==currentBank());persist();renderBank();toast("题库已清空")};
+ $("#statsRange").onchange=renderStats;$("#chartToggle").onclick=()=>{state.chartPie=!state.chartPie;$("#chartToggle").textContent=state.chartPie?"切换柱状图":"切换饼图";renderStats()};
+ $$(".quick-card").forEach(b=>b.onclick=()=>startSession(b.dataset.mode,state.subjects[0],25));
+ $("#recentWrong").onclick=e=>{let id=e.target.dataset.reviewQ;if(id){$("#modeFilter").value="错题";switchPage("bank");state.qIndex=filteredQuestions().findIndex(q=>q.id===id);renderBank()}};
+}
+function init(){
+ document.body.classList.toggle("dark",state.theme==="dark");$("#themeBtn").textContent=state.theme==="dark"?"☀":"☾";
+ if(!state.tasks.length){let d=today();state.tasks=[{id:uid(),date:d,title:"专业科目学习",subject:state.subjects[0],start:"08:00",end:"09:30",estimate:90,mode:"看课",optional:false,status:"todo"},{id:uid(),date:d,title:"专项刷题训练",subject:state.subjects[1]||state.subjects[0],start:"10:00",end:"10:40",estimate:40,mode:"刷题",optional:false,status:"todo"},{id:uid(),date:d,title:"知识点回顾",subject:state.subjects[2]||state.subjects[0],start:"15:00",end:"15:30",estimate:30,mode:"背题",optional:true,status:"todo"}];persist()}
+ bind();renderAll();if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+}
+init();
+})();

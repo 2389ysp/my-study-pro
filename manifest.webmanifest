@@ -1,0 +1,18 @@
+{
+  "name": "上岸计划 StudyPro",
+  "short_name": "上岸计划",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#f5f8fc",
+  "description": "个人备考学习规划、时间管理、自习打卡与自定义题库",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
